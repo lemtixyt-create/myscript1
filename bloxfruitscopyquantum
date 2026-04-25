@@ -1,0 +1,220 @@
+-- [[ QUANTUM HUB: ULTRA WIPE EDITION ]] --
+local RunService = game:GetService("RunService")
+local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
+local Players = game:GetService("Players")
+local lp = Players.LocalPlayer
+local mouse = lp:GetMouse()
+local Camera = workspace.CurrentCamera
+
+-- 1. STATE MANAGEMENT
+local noclip, attacking = false, false
+local trackP, trackN, hoverNPCName = nil, nil, ""
+local auraEnabled, reachEnabled = false, false
+local playerESP, fruitESP = false, false
+local killAllActive = false
+local playerQueue = {}
+local queueIndex = 1
+
+-- Visual Cleanup
+local VisualFolder = game:GetService("CoreGui"):FindFirstChild("Quantum_Visuals") or Instance.new("Folder", game:GetService("CoreGui"))
+VisualFolder.Name = "Quantum_Visuals"
+VisualFolder:ClearAllChildren()
+
+-- 2. UI SETUP
+local ScreenGui = Instance.new("ScreenGui", game:GetService("CoreGui"))
+ScreenGui.Name = "QuantumUltraWipe"
+ScreenGui.ResetOnSpawn = false
+
+local MainFrame = Instance.new("Frame", ScreenGui)
+MainFrame.Size = UDim2.new(0, 380, 0, 580)
+MainFrame.Position = UDim2.new(0.5, -190, 0.5, -290)
+MainFrame.BackgroundColor3 = Color3.fromRGB(15, 15, 18)
+MainFrame.Active = true
+MainFrame.Draggable = true
+Instance.new("UICorner", MainFrame)
+
+local Title = Instance.new("TextLabel", MainFrame)
+Title.Size = UDim2.new(1, 0, 0, 40)
+Title.BackgroundColor3 = Color3.fromRGB(25, 25, 30)
+Title.Text = "   QUANTUM HUB | FINAL FIXED"
+Title.TextColor3 = Color3.new(1, 1, 1)
+Title.Font = Enum.Font.GothamBold
+Title.TextXAlignment = Enum.TextXAlignment.Left
+Instance.new("UICorner", Title)
+
+local function CreateBtn(txt, parent, size, pos, color, func)
+    local b = Instance.new("TextButton", parent)
+    b.Size = size; b.Position = pos; b.Text = txt
+    b.BackgroundColor3 = color; b.TextColor3 = Color3.new(1, 1, 1)
+    b.Font = Enum.Font.GothamBold; b.TextSize = 10
+    Instance.new("UICorner", b)
+    b.MouseButton1Click:Connect(function() func(b) end)
+    return b
+end
+
+CreateBtn("_", MainFrame, UDim2.new(0, 30, 0, 30), UDim2.new(1, -35, 0, 5), Color3.fromRGB(40, 40, 45), function() MainFrame.Visible = false end)
+
+-- 3. COMBAT & WIPE CONTROLS
+local TopFrame = Instance.new("Frame", MainFrame)
+TopFrame.Size = UDim2.new(1, 0, 0, 140)
+TopFrame.Position = UDim2.new(0, 0, 0, 45)
+TopFrame.BackgroundTransparency = 1
+
+local killAllBtn = CreateBtn("KILL ALL PLAYERS", TopFrame, UDim2.new(0.6, 0, 0, 35), UDim2.new(0.04, 0, 0.05, 0), Color3.fromRGB(180, 30, 30), function(b)
+    killAllActive = not killAllActive
+    if killAllActive then
+        playerQueue = Players:GetPlayers()
+        queueIndex = 1
+        attacking = true
+        b.Text = "STOP WIPE"
+    else
+        b.Text = "KILL ALL PLAYERS"
+        attacking = false
+    end
+end)
+
+CreateBtn("SKIP", TopFrame, UDim2.new(0.3, 0, 0, 35), UDim2.new(0.66, 0, 0.05, 0), Color3.fromRGB(60, 60, 70), function()
+    if killAllActive then queueIndex = (queueIndex % #playerQueue) + 1 end
+end)
+
+CreateBtn("3X REACH: OFF", TopFrame, UDim2.new(0.45, 0, 0, 35), UDim2.new(0.04, 0, 0.35, 0), Color3.fromRGB(30, 30, 80), function(b)
+    reachEnabled = not reachEnabled
+    b.Text = "REACH: " .. (reachEnabled and "ON" or "OFF")
+    b.BackgroundColor3 = reachEnabled and Color3.fromRGB(40, 40, 150) or Color3.fromRGB(30, 30, 80)
+end)
+
+CreateBtn("PLAYER ESP: OFF", TopFrame, UDim2.new(0.45, 0, 0, 35), UDim2.new(0.52, 0, 0.35, 0), Color3.fromRGB(30, 80, 30), function(b)
+    playerESP = not playerESP
+    b.Text = "PLAYER ESP: " .. (playerESP and "ON" or "OFF")
+    if not playerESP then VisualFolder:ClearAllChildren() end
+end)
+
+CreateBtn("FRUIT ESP/TP", TopFrame, UDim2.new(0.92, 0, 0, 35), UDim2.new(0.04, 0, 0.65, 0), Color3.fromRGB(120, 120, 30), function()
+    for _, v in pairs(workspace:GetDescendants()) do
+        if v:IsA("Tool") and (v.Name:find("Fruit") or v:FindFirstChild("Handle")) then
+            local h = Instance.new("Highlight", v)
+            h.FillColor = Color3.new(1, 1, 0)
+            if lp.Character and lp.Character:FindFirstChild("HumanoidRootPart") then
+                lp.Character:PivotTo(v:FindFirstChild("Handle").CFrame)
+            end
+        end
+    end
+end)
+
+-- 4. COMBAT ENGINE (Fixed Speed & Reach)
+RunService.PostSimulation:Connect(function() -- Heartbeat replacement for physics stability
+    if reachEnabled and lp.Character then
+        local tool = lp.Character:FindFirstChildOfClass("Tool")
+        if tool then
+            for _, v in pairs(tool:GetDescendants()) do
+                if v:IsA("BasePart") and (v.Name == "Handle" or v.Name == "Blade") then
+                    v.Size = Vector3.new(18, 18, 18)
+                    v.CanCollide = false
+                end
+            end
+        end
+    end
+end)
+
+task.spawn(function()
+    while true do
+        local char = lp.Character
+        local tool = char and char:FindFirstChildOfClass("Tool")
+        if attacking and char and tool and tool.Parent == char then
+            for i = 1, 2 do tool:Activate() end
+            for _, k in pairs({"Z", "X", "C"}) do
+                VirtualInputManager:SendKeyEvent(true, k, false, game)
+                task.wait(0.01)
+                VirtualInputManager:SendKeyEvent(false, k, false, game)
+            end
+        end
+        task.wait(0.05)
+    end
+end)
+
+-- 5. MOVEMENT ENGINE (PreRender for anti-fling stability)
+RunService.PreRender:Connect(function()
+    if not lp.Character or not lp.Character:FindFirstChild("HumanoidRootPart") then return end
+    local hrp = lp.Character.HumanoidRootPart
+    local target = nil
+
+    if killAllActive then
+        local p = playerQueue[queueIndex]
+        if not p or p == lp or not p.Character or not p.Character:FindFirstChild("Humanoid") or p.Character.Humanoid.Health <= 0 then
+            queueIndex = queueIndex + 1
+            if queueIndex > #playerQueue then playerQueue = Players:GetPlayers(); queueIndex = 1 end
+        else
+            target = p.Character:FindFirstChild("HumanoidRootPart")
+        end
+    elseif hoverNPCName ~= "" then
+        local lastD = math.huge
+        for _, v in pairs(workspace:GetDescendants()) do
+            if v.Name == hoverNPCName and v:FindFirstChild("Humanoid") and v.Humanoid.Health > 0 then
+                local r = v:FindFirstChild("HumanoidRootPart")
+                if r and (hrp.Position - r.Position).Magnitude < lastD then
+                    lastD = (hrp.Position - r.Position).Magnitude; target = r
+                end
+            end
+        end
+    elseif trackP and trackP.Character then target = trackP.Character:FindFirstChild("HumanoidRootPart")
+    elseif trackN then target = trackN end
+
+    if target then
+        local goal = target.CFrame * CFrame.new(0, 11, 0)
+        hrp.Velocity = Vector3.zero
+        hrp.CFrame = CFrame.lookAt(hrp.Position, target.Position)
+        lp.Character:PivotTo(goal)
+    end
+end)
+
+-- 6. PLAYER LIST
+local pScroll = Instance.new("ScrollingFrame", MainFrame)
+pScroll.Size = UDim2.new(0.92, 0, 0, 220)
+pScroll.Position = UDim2.new(0.04, 0, 0.35, 0)
+pScroll.BackgroundTransparency = 1; pScroll.ScrollBarThickness = 2
+local pListLayout = Instance.new("UIListLayout", pScroll)
+
+local function updateList()
+    for _, c in pairs(pScroll:GetChildren()) do if c:IsA("Frame") then c:Destroy() end end
+    for _, p in pairs(Players:GetPlayers()) do
+        if p ~= lp then
+            local f = Instance.new("Frame", pScroll)
+            f.Size = UDim2.new(1, -5, 0, 35); f.BackgroundTransparency = 1
+            CreateBtn("TARGET: "..p.DisplayName, f, UDim2.new(1, 0, 1, 0), UDim2.new(0,0,0,0), Color3.fromRGB(35, 35, 45), function()
+                trackP = p; killAllActive = false; attacking = true; hoverNPCName = ""
+            end)
+        end
+    end
+    pScroll.CanvasSize = UDim2.new(0, 0, 0, pListLayout.AbsoluteContentSize.Y)
+end
+
+-- 7. CLEANUP & STOP
+CreateBtn("STOP ALL ACTIONS", MainFrame, UDim2.new(0.92, 0, 0, 40), UDim2.new(0.04, 0, 0.91, 0), Color3.fromRGB(150, 50, 40), function()
+    trackP = nil; trackN = nil; hoverNPCName = ""; killAllActive = false; attacking = false
+    killAllBtn.Text = "KILL ALL PLAYERS"
+end)
+
+mouse.Button1Down:Connect(function()
+    if not MainFrame.Visible then return end
+    if mouse.Target and mouse.Target.Parent:FindFirstChild("Humanoid") then
+        local m = mouse.Target.Parent
+        if not Players:GetPlayerFromCharacter(m) then
+            hoverNPCName = m.Name; attacking = true; trackP = nil; killAllActive = false
+        end
+    end
+end)
+
+UserInputService.InputBegan:Connect(function(i, g)
+    if not g and i.KeyCode == Enum.KeyCode.N then noclip = not noclip end
+    if not g and i.KeyCode == Enum.KeyCode.RightControl then MainFrame.Visible = not MainFrame.Visible end
+end)
+
+RunService.Stepped:Connect(function()
+    if noclip and lp.Character then
+        for _, v in pairs(lp.Character:GetDescendants()) do if v:IsA("BasePart") then v.CanCollide = false end end
+    end
+end)
+
+updateList(); Players.PlayerAdded:Connect(updateList); Players.PlayerRemoving:Connect(updateList)
